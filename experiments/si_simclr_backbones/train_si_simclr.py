@@ -189,36 +189,43 @@ class SISimCLRModel(nn.Module):
         freeze_patch_proj: bool = False,
     ):
         super().__init__()
-        create_kwargs = dict(pretrained=pretrained, num_classes=0, drop_path_rate=drop_path_rate)
-        # Pass img_size for ViT / Swin / transformer models that need dynamic grid size
-        if any(k in backbone_name.lower() for k in ("vit", "swin", "eva", "deit", "beit")):
-            create_kwargs["img_size"] = img_size
-        try:
-            self.backbone = timm.create_model(backbone_name, **create_kwargs)
-        except TypeError:
-            create_kwargs.pop("img_size", None)
-            create_kwargs.pop("drop_path_rate", None)
-            self.backbone = timm.create_model(backbone_name, **create_kwargs)
+        if backbone_name == "resnet18_cifar":
+            from models.resnet_cifar import resnet18 as resnet18_cifar
+            spec = resnet18_cifar(512)
+            self.backbone = spec["backbone"]
+            self.backbone_dim = spec["dim"]
+        else:
+            create_kwargs = dict(pretrained=pretrained, num_classes=0, drop_path_rate=drop_path_rate)
+            # Pass img_size for ViT / Swin / transformer models that need dynamic grid size
+            if any(k in backbone_name.lower() for k in ("vit", "swin", "eva", "deit", "beit")):
+                create_kwargs["img_size"] = img_size
+            try:
+                self.backbone = timm.create_model(backbone_name, **create_kwargs)
+            except TypeError:
+                create_kwargs.pop("img_size", None)
+                create_kwargs.pop("drop_path_rate", None)
+                self.backbone = timm.create_model(backbone_name, **create_kwargs)
 
-        # Optional smaller stem for ConvNeXt trained from scratch at 112x112
-        if small_stem and not pretrained and "convnext" in backbone_name.lower():
-            old_conv = self.backbone.stem[0]
-            self.backbone.stem[0] = nn.Conv2d(
-                old_conv.in_channels,
-                old_conv.out_channels,
-                kernel_size=2,
-                stride=2,
-                bias=(old_conv.bias is not None),
-            )
-            print(f"[Model] Replaced ConvNeXt 4x4/4 stem with 2x2/2 stem for {img_size}x{img_size}", flush=True)
+            # Optional smaller stem for ConvNeXt trained from scratch at 112x112
+            if small_stem and not pretrained and "convnext" in backbone_name.lower():
+                old_conv = self.backbone.stem[0]
+                self.backbone.stem[0] = nn.Conv2d(
+                    old_conv.in_channels,
+                    old_conv.out_channels,
+                    kernel_size=2,
+                    stride=2,
+                    bias=(old_conv.bias is not None),
+                )
+                print(f"[Model] Replaced ConvNeXt 4x4/4 stem with 2x2/2 stem for {img_size}x{img_size}", flush=True)
 
-        # MoCo v3 stabilization trick for ViT from scratch: freeze random patch projection
-        if freeze_patch_proj and hasattr(self.backbone, "patch_embed"):
-            for p in self.backbone.patch_embed.parameters():
-                p.requires_grad = False
-            print("[Model] Froze ViT patch_embed parameters (MoCo v3 stabilization)", flush=True)
+            # MoCo v3 stabilization trick for ViT from scratch: freeze random patch projection
+            if freeze_patch_proj and hasattr(self.backbone, "patch_embed"):
+                for p in self.backbone.patch_embed.parameters():
+                    p.requires_grad = False
+                print("[Model] Froze ViT patch_embed parameters (MoCo v3 stabilization)", flush=True)
 
-        self.backbone_dim = self.backbone.num_features
+            self.backbone_dim = self.backbone.num_features
+
         self.contrastive_head = nn.Sequential(
             nn.Linear(self.backbone_dim, self.backbone_dim),
             nn.ReLU(inplace=True),
@@ -234,7 +241,13 @@ class SISimCLRModel(nn.Module):
         return F.normalize(z, dim=1)
 
 
-def build_optimizer(model: nn.Module, lr: float, weight_decay: float):
+def build_optimizer(model: nn.Module, lr: float, weight_decay: float, opt_name: str = "adamw"):
+    if opt_name == "adam":
+        return torch.optim.Adam(
+            [p for p in model.parameters() if p.requires_grad],
+            lr=lr,
+            weight_decay=weight_decay,
+        )
     decay, no_decay = [], []
     for name, param in model.named_parameters():
         if not param.requires_grad:
@@ -307,6 +320,7 @@ def main():
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--epochs", type=int, default=200)
     parser.add_argument("--warmup-epochs", type=int, default=15)
+    parser.add_argument("--optimizer", type=str, choices=["adamw", "adam"], default="adamw")
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--weight-decay", type=float, default=0.05)
     parser.add_argument("--drop-path", type=float, default=0.1)
@@ -364,7 +378,7 @@ def main():
     print(f"[Model] {args.backbone} | dim={model.backbone_dim} | params={n_params:.2f}M (trainable={n_train:.2f}M) | device={device}", flush=True)
 
     criterion = SimCLRLoss(temperature=args.temperature).to(device)
-    optimizer = build_optimizer(model, lr=args.lr, weight_decay=args.weight_decay)
+    optimizer = build_optimizer(model, lr=args.lr, weight_decay=args.weight_decay, opt_name=args.optimizer)
     use_amp = args.amp and device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
