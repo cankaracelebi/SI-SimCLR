@@ -202,18 +202,56 @@ def main(args):
     res_dir = os.path.join(REPO_ROOT, 'embeddings')
     config_dir = os.path.join(REPO_ROOT, 'configs')
 
-    # Experiments saved as embeddings/<exp_code>/latent_embeddings_train.pickle.
-    # Any that are not there yet (e.g. SimCLR runs still training) are skipped.
+    only = getattr(args, 'only', None)
+    wanted = lambda key: not only or key in only
+
+    # 1a. Prefer aligned CSV embeddings whenever present
+    def load_csv_baseline(file_name, emb_only=True, var_threshold=0.0):
+        path = os.path.join(res_dir, file_name)
+        if not os.path.exists(path):
+            print(f'Skipping {file_name}: not found in {res_dir}', flush=True)
+            return None
+        df = pd.read_csv(path, low_memory=False)
+        print(f'Loaded {file_name}: {df.shape}', flush=True)
+        for col in ['img_code', 'path']:
+            if col in df.columns:
+                df['file_name'] = df[col].apply(lambda x: os.path.basename(str(x)).split('.')[0])
+        df = df.drop_duplicates('file_name')
+        df = pd.merge(global_annotations[['file_name']], df, on='file_name', how='inner')
+        assert df['file_name'].tolist() == global_annotations['file_name'].tolist()
+        if emb_only:
+            feat = df[[c for c in df.columns if 'emb' in c]]
+        else:
+            feat = df.drop([c for c in ['img_code', 'path', 'file_name'] if c in df.columns], axis=1)
+        if var_threshold is not None:
+            feat = feat.loc[:, feat.var() > var_threshold]
+        feat = StandardScaler().fit_transform(feat.values)
+        assert not np.isnan(feat).any(), f'NaNs found in {file_name}'
+        return feat
+
+    for name, file_name, kwargs in [
+        ('hand-crafted', 'handcrafted.csv', dict(emb_only=False)),
+        ('Pretrained\nResNet18', 'pretrained_resnet_embeddings.csv', dict()),
+        ('Standard SimCLR', 'Standard_SimCLR.csv', dict(var_threshold=None)),
+        ('SI SimCLR', 'SI_SimCLR.csv', dict(var_threshold=None)),
+        ('uniDINO', 'uniDINO.csv', dict(var_threshold=1e-5)),
+        ('CellPaint SSL', 'CellPaint-SSL.csv', dict(var_threshold=1e-5)),
+    ]:
+        if not wanted(file_name):
+            continue
+        feat = load_csv_baseline(file_name, **kwargs)
+        if feat is not None:
+            features[name] = feat
+
+    # 1b. Experiments saved as embeddings/<exp_code>/latent_embeddings_train.pickle.
+    # Loaded only if not already loaded from a CSV above.
     exp_names = {'resnet50_imagenet': 'Pretrained\nResNet50',
                  'vits16_dino_imagenet': 'Pretrained\nViT-S',
                  '240517_11': 'Standard SimCLR',
                  '240813_5': 'SI SimCLR'}
 
-    only = getattr(args, 'only', None)
-    wanted = lambda key: not only or key in only
-
     for e, name in exp_names.items():
-        if not wanted(e):
+        if name in features or not wanted(e):
             continue
         emb_path = os.path.join(res_dir, e, 'latent_embeddings_train.pickle')
         if not os.path.exists(emb_path):
@@ -236,39 +274,6 @@ def main(args):
         features[name] = scaled_emb
         print(f'Loaded {e}: {scaled_emb.shape}', flush=True)
 
-    # Paper baselines distributed as CSVs (img_code/path + feature columns).
-    # They are not in the repo or on Zenodo; each is used only if the file is present.
-    def load_csv_baseline(file_name, emb_only=True, var_threshold=0.0):
-        path = os.path.join(res_dir, file_name)
-        if not os.path.exists(path):
-            print(f'Skipping {file_name}: not found in {res_dir}', flush=True)
-            return None
-        df = pd.read_csv(path)
-        print(f'Loaded {file_name}: {df.shape}', flush=True)
-        for col in ['img_code', 'path']:
-            if col in df.columns:
-                df['file_name'] = df[col].apply(lambda x: os.path.basename(x).split('.')[0])
-        df = pd.merge(global_annotations[['file_name']], df, on='file_name', how='inner')
-        assert df['file_name'].tolist() == global_annotations['file_name'].tolist()
-        if emb_only:
-            feat = df[[c for c in df.columns if 'emb' in c]]
-        else:
-            feat = df.drop([c for c in ['img_code', 'path', 'file_name'] if c in df.columns], axis=1)
-        feat = feat.loc[:, feat.var() > var_threshold].values
-        return StandardScaler().fit_transform(feat)
-
-    for name, file_name, kwargs in [
-        ('hand-crafted', 'handcrafted.csv', dict(emb_only=False)),
-        ('Pretrained\nResNet18', 'pretrained_resnet_embeddings.csv', dict()),
-        ('uniDINO', 'uniDINO.csv', dict(var_threshold=1e-5)),
-        ('CellPaint SSL', 'CellPaint-SSL.csv', dict(var_threshold=1e-5)),
-    ]:
-        if not wanted(file_name):
-            continue
-        feat = load_csv_baseline(file_name, **kwargs)
-        if feat is not None:
-            features[name] = feat
-
     assert features, 'No feature sets found'
 
     
@@ -276,11 +281,15 @@ def main(args):
     ds_seeds = list(range(args.n_ds_seeds))
     model_seeds = list(range(args.n_model_seeds))
 
+    # Default lr depends on optimizer: L-BFGS (logreg) uses 1.0, Adam (mlp) uses 1e-3
+    if args.lr is None:
+        args.lr = 1.0 if args.model_type == 'logreg' else 1e-3
+
     # 3. Device selection
     device = torch.device('cuda' if (args.use_gpu and torch.cuda.is_available()) else 'cpu')
     
     # 4. Run LOBO
-    print(f"Starting Leave-One-Batch-Out using {args.model_type.upper()}...")
+    print(f"Starting Leave-One-Batch-Out using {args.model_type.upper()} (lr={args.lr}, device={device})...")
     results_list = run_leave_one_batch_out(global_annotations, features, ds_seeds, model_seeds, args, device)
     
     if results_list:
@@ -298,7 +307,8 @@ if __name__ == '__main__':
     parser.add_argument('--hidden-layer-sizes', nargs='+', type=int, default=[100])
     parser.add_argument('--max-iter', type=int, default=100)
     parser.add_argument('--max-epochs', type=int, default=100)
-    parser.add_argument('--lr', type=float, default=1)
+    parser.add_argument('--lr', type=float, default=None,
+                        help='Learning rate (defaults: 1.0 for logreg/L-BFGS, 1e-3 for mlp/Adam)')
     parser.add_argument('--only', nargs='+', default=None,
                         help='Restrict to these feature sets: experiment codes (e.g. vits16_dino_imagenet) '
                              'and/or baseline file names (e.g. handcrafted.csv). Default: all available.')
