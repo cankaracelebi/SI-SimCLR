@@ -234,6 +234,8 @@ def main(args):
         ('Pretrained\nResNet18', 'pretrained_resnet_embeddings.csv', dict()),
         ('Standard SimCLR', 'Standard_SimCLR.csv', dict(var_threshold=None)),
         ('SI SimCLR', 'SI_SimCLR.csv', dict(var_threshold=None)),
+        ('SI-SimCLR\nConvNeXt', 'SI_SimCLR_convnext_pico_scratch.csv', dict(var_threshold=None)),
+        ('SI-SimCLR\nViT-S', 'SI_SimCLR_vits_p8_scratch.csv', dict(var_threshold=None)),
         ('uniDINO', 'uniDINO.csv', dict(var_threshold=1e-5)),
         ('CellPaint SSL', 'CellPaint-SSL.csv', dict(var_threshold=1e-5)),
     ]:

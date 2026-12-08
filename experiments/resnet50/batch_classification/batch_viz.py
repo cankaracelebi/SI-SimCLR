@@ -30,10 +30,13 @@ from utils.mypalette import day_palette, pairing_strategy_palette
 # Plot order of the feature sets; only the ones present in the results are drawn.
 # Paper order, with the two added natural-image baselines placed after ResNet18.
 ORDER = ['hand-crafted', 'Pretrained\nResNet18', 'Pretrained\nResNet50', 'Pretrained\nViT-S',
-         'Standard SimCLR', 'uniDINO', 'CellPaint SSL', 'SI SimCLR']
+         'Standard SimCLR', 'uniDINO', 'CellPaint SSL', 'SI SimCLR',
+         'SI-SimCLR\nConvNeXt', 'SI-SimCLR\nViT-S']
 PALETTE = dict(pairing_strategy_palette)
 PALETTE['Pretrained\nResNet50'] = '#8e3a80'   # not in the paper palette
 PALETTE['Pretrained\nViT-S'] = '#b5482f'      # not in the paper palette
+PALETTE['SI-SimCLR\nConvNeXt'] = '#1f77b4'    # new from-scratch backbone
+PALETTE['SI-SimCLR\nViT-S'] = '#ff7f0e'       # new from-scratch backbone
 
 TASKS = ['ALS', 'TIC low', 'TIC high']
 POS_LABEL = {'ALS': 'als', 'TIC high': 'A1 high', 'TIC low': 'A1 low'}
