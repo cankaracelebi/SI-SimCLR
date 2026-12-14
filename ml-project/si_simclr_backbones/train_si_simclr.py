@@ -5,6 +5,8 @@ trained either from scratch or fine-tuned from pretrained weights.
 
 Preserves the exact SI-SimCLR protocol:
   - 8-connected adjacent-crop positive pairing within each 4x4 FOV grid (precomputed once)
+  - Optional --negatives same_plate: every minibatch comes from one (experiment, plate), so the
+    negatives share the anchor's plate and batch/plate signal does not help the loss
   - Exact simclr_acs augmentations (resize, H/V flip, 90-deg rotation, color jitter, grayscale)
   - MLP projection head (D -> D -> ReLU -> 128, L2-normalized) + SimCLRLoss (tau=0.1)
 
@@ -54,7 +56,7 @@ from PIL import Image
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import DataLoader, Dataset, Sampler
 import torchvision.transforms as transforms
 import torchvision.transforms.functional as TF
 import timm
@@ -116,7 +118,7 @@ def build_transforms(img_size: int, normalize_imagenet: bool = False):
 
 
 class FastAdjacentCropDataset(Dataset):
-    """Precomputes 8-connected FOV neighbor indices once for fast DataLoader workers."""
+    """Precomputes positive-pair indices once for fast DataLoader workers."""
 
     def __init__(self, annotations_csv: Path, image_root: Path, transform, pairing: str = "adjacent_neighbors"):
         self.df = pd.read_csv(annotations_csv).reset_index(drop=True)
@@ -133,7 +135,16 @@ class FastAdjacentCropDataset(Dataset):
         ]
         self.file_names = [os.path.splitext(os.path.basename(p))[0] for p in self.paths]
 
-        # Precompute 8-connected adjacent neighbors within each (experiment, plate, row, col, fov)
+        # Technical / donor group IDs (integer-encoded; zero biological condition/mutation labels)
+        plate_keys = self.df["experiment"].astype(str) + "_" + self.df["plate"].astype(str)
+        self.plate_ids = pd.Categorical(plate_keys).codes.astype(np.int64)
+        self.donor_ids = (
+            pd.Categorical(self.df["cell_line"].astype(str)).codes.astype(np.int64)
+            if "cell_line" in self.df.columns
+            else np.zeros(len(self.df), dtype=np.int64)
+        )
+
+        # Precompute positive partner indices
         self.neighbors = [[] for _ in range(len(self.df))]
         if pairing == "adjacent_neighbors":
             grouped = self.df.groupby(["experiment", "plate", "row", "col", "fov"]).indices
@@ -145,6 +156,17 @@ class FastAdjacentCropDataset(Dataset):
             n_isolated = sum(len(n) == 0 for n in self.neighbors)
             avg_deg = float(np.mean([len(n) for n in self.neighbors]))
             print(f"[Dataset] {len(self.df)} crops | avg adjacent neighbors: {avg_deg:.2f} | isolated (self-paired): {n_isolated}", flush=True)
+        elif pairing == "same_well":
+            # Pair with crops from a DIFFERENT FOV within the same (experiment, plate, row, col) well
+            grouped = self.df.groupby(["experiment", "plate", "row", "col"]).indices
+            for _, idxs in grouped.items():
+                idxs_list = [int(i) for i in idxs]
+                fovs = {int(i): self.df.at[i, "fov"] for i in idxs_list}
+                for i in idxs_list:
+                    other_fov = [j for j in idxs_list if fovs[j] != fovs[i]]
+                    self.neighbors[i] = other_fov if other_fov else [j for j in idxs_list if j != i]
+            avg_deg = float(np.mean([len(n) for n in self.neighbors]))
+            print(f"[Dataset] {len(self.df)} crops | same_well cross-FOV partners avg: {avg_deg:.1f}", flush=True)
 
     def __len__(self):
         return len(self.paths)
@@ -155,12 +177,88 @@ class FastAdjacentCropDataset(Dataset):
 
     def __getitem__(self, idx: int):
         img1 = self._load_rgb(idx)
-        if self.pairing == "adjacent_neighbors" and self.neighbors[idx]:
+        if self.pairing in ("adjacent_neighbors", "same_well") and self.neighbors[idx]:
             nbr_idx = random.choice(self.neighbors[idx])
             img2 = self._load_rgb(nbr_idx)
         else:
             img2 = img1
-        return self.transform(img1), self.transform(img2)
+        return self.transform(img1), self.transform(img2), int(self.plate_ids[idx]), int(self.donor_ids[idx])
+
+
+class CrossGroupNNQueue:
+    """FIFO memory queue for label-free cross-plate or cross-donor NNCLR positive mining."""
+
+    def __init__(self, size: int, dim: int, device: torch.device):
+        self.size = size
+        self.feats = torch.zeros(size, dim, device=device)
+        self.groups = torch.full((size,), -1, dtype=torch.long, device=device)
+        self.ptr = 0
+        self.filled = 0
+
+    @torch.no_grad()
+    def enqueue(self, z: torch.Tensor, g: torch.Tensor):
+        z = F.normalize(z.detach().float(), dim=1)
+        g = g.detach().long()
+        b = z.size(0)
+        if b >= self.size:
+            self.feats.copy_(z[-self.size:])
+            self.groups.copy_(g[-self.size:])
+            self.ptr = 0
+            self.filled = self.size
+            return
+        end = self.ptr + b
+        if end <= self.size:
+            self.feats[self.ptr:end] = z
+            self.groups[self.ptr:end] = g
+        else:
+            first = self.size - self.ptr
+            self.feats[self.ptr:] = z[:first]
+            self.groups[self.ptr:] = g[:first]
+            self.feats[: b - first] = z[first:]
+            self.groups[: b - first] = g[first:]
+        self.ptr = end % self.size
+        self.filled = min(self.size, self.filled + b)
+
+    @torch.no_grad()
+    def query_cross_group(self, z: torch.Tensor, g: torch.Tensor):
+        """Return nearest neighbor in queue with group != g[i], or None if unavailable."""
+        if self.filled == 0:
+            return None
+        with torch.amp.autocast(device_type=z.device.type, enabled=False):
+            q_feats = self.feats[: self.filled].float()
+            q_groups = self.groups[: self.filled]
+            z_n = F.normalize(z.detach().float(), dim=1)
+            sim = torch.matmul(z_n, q_feats.T)  # [B, filled] in fp32
+            same_mask = g.unsqueeze(1) == q_groups.unsqueeze(0)
+            if same_mask.all(dim=1).any():
+                return None
+            sim = sim.masked_fill(same_mask, -1e9)
+            nn_idx = sim.argmax(dim=1)
+            return q_feats[nn_idx].to(dtype=z.dtype)
+
+
+class SamePlateBatchSampler(Sampler):
+    """Yields minibatches drawn from a single (experiment, plate); incomplete batches are dropped."""
+
+    def __init__(self, df: pd.DataFrame, batch_size: int, seed: int = 0):
+        self.groups = [np.asarray(ix) for ix in df.groupby(["experiment", "plate"]).indices.values()]
+        self.batch_size = batch_size
+        self.seed = seed
+        self.epoch = 0
+
+    def __len__(self):
+        return sum(len(g) // self.batch_size for g in self.groups)
+
+    def __iter__(self):
+        rng = np.random.default_rng(self.seed + self.epoch)
+        self.epoch += 1
+        batches = []
+        for g in self.groups:
+            perm = rng.permutation(g)
+            n_full = len(perm) // self.batch_size
+            batches += np.split(perm[: n_full * self.batch_size], n_full)
+        for i in rng.permutation(len(batches)):
+            yield batches[i].tolist()
 
 
 class EvalCropDataset(Dataset):
@@ -313,7 +411,14 @@ def main():
     parser.add_argument("--pretrained", action="store_true", help="Start from ImageNet/DINO pretrained weights")
     parser.add_argument("--small-stem", action="store_true", help="ConvNeXt 2x2/2 stem for 112x112 from-scratch runs")
     parser.add_argument("--freeze-patch-proj", action="store_true", help="Freeze ViT patch_embed (MoCo v3 trick)")
-    parser.add_argument("--pairing", type=str, choices=["adjacent_neighbors", "augmentations"], default="adjacent_neighbors")
+    parser.add_argument("--pairing", type=str, choices=["adjacent_neighbors", "same_well", "augmentations"], default="adjacent_neighbors")
+    parser.add_argument("--negatives", type=str, choices=["global", "same_plate"], default="global",
+                        help="same_plate: build each minibatch from one (experiment, plate)")
+    parser.add_argument("--nnclr", type=str, choices=["none", "cross_plate", "cross_donor"], default="none",
+                        help="Mix adjacent-crop positives with nearest-neighbor positives from a different plate or donor")
+    parser.add_argument("--nnclr-weight", type=float, default=0.5, help="Weight on cross-group NNCLR loss term")
+    parser.add_argument("--nnclr-warmup", type=int, default=20, help="Epochs of pure SI-SimCLR before enabling NNCLR")
+    parser.add_argument("--nnclr-queue-size", type=int, default=4096, help="FIFO queue size for cross-group NNCLR")
     parser.add_argument("--annotations", type=str, default=str(REPO_ROOT / "data" / "annotations_processed_crops.csv"))
     parser.add_argument("--image-root", type=str, default=str(REPO_ROOT / "data" / "processed_crops" / "images"))
     parser.add_argument("--img-size", type=int, default=112)
@@ -354,15 +459,16 @@ def main():
 
     train_tf, eval_tf = build_transforms(args.img_size, normalize_imagenet=args.pretrained)
     dataset = FastAdjacentCropDataset(Path(args.annotations), Path(args.image_root), train_tf, pairing=args.pairing)
-    loader = DataLoader(
-        dataset,
-        batch_size=args.batch_size,
-        shuffle=True,
+    loader_kw = dict(
         num_workers=args.num_workers,
         pin_memory=(device.type == "cuda"),
-        drop_last=True,
         persistent_workers=(args.num_workers > 0),
     )
+    if args.negatives == "same_plate":
+        sampler = SamePlateBatchSampler(dataset.df, args.batch_size, seed=args.seed)
+        loader = DataLoader(dataset, batch_sampler=sampler, **loader_kw)
+    else:
+        loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=True, drop_last=True, **loader_kw)
 
     model = SISimCLRModel(
         backbone_name=args.backbone,
@@ -398,13 +504,15 @@ def main():
     total_steps = args.epochs * steps_per_epoch
     warmup_steps = args.warmup_epochs * steps_per_epoch
 
+    nn_queue = CrossGroupNNQueue(args.nnclr_queue_size, args.proj_dim, device) if args.nnclr != "none" else None
+
     for epoch in range(start_epoch, args.epochs):
         model.train()
         t0 = time.perf_counter()
         loss_sum = 0.0
         n_batches = 0
 
-        for step_in_epoch, (img1, img2) in enumerate(loader):
+        for step_in_epoch, (img1, img2, plate_id, donor_id) in enumerate(loader):
             if args.max_steps and step_in_epoch >= args.max_steps:
                 break
             global_step = epoch * steps_per_epoch + step_in_epoch
@@ -413,11 +521,20 @@ def main():
             b = img1.size(0)
             inp = torch.cat([img1.unsqueeze(1), img2.unsqueeze(1)], dim=1).view(2 * b, *img1.shape[1:])
             inp = inp.to(device, non_blocking=(device.type == "cuda"))
+            grp_id = (plate_id if args.nnclr == "cross_plate" else donor_id).to(device, non_blocking=(device.type == "cuda"))
 
             optimizer.zero_grad(set_to_none=True)
             with torch.amp.autocast(device_type=device.type, enabled=use_amp):
                 out = model(inp).view(b, 2, -1)
                 loss = criterion(out)
+                if nn_queue is not None and epoch >= args.nnclr_warmup:
+                    z_nn = nn_queue.query_cross_group(out[:, 1], grp_id)
+                    if z_nn is not None:
+                        out_nn = torch.stack([out[:, 0], z_nn], dim=1)
+                        loss = (1.0 - args.nnclr_weight) * loss + args.nnclr_weight * criterion(out_nn)
+
+            if nn_queue is not None:
+                nn_queue.enqueue(out[:, 1], grp_id)
 
             scaler.scale(loss).backward()
             if args.grad_clip > 0:

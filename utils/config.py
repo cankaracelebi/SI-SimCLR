@@ -6,7 +6,6 @@ Modifications by Elisa Messori: added the item base_dir to the EasyDict object.
 import os
 import shutil
 import yaml
-from easydict import EasyDict
 import errno
 #from utils.utils import mkdir_if_missing
 
@@ -74,6 +73,7 @@ def create_config(config_file_env, config_file_exp):
     with open(config_file_exp, 'r') as stream:
         config = yaml.safe_load(stream)
     
+    from easydict import EasyDict
     cfg = EasyDict()
    
     # Copy

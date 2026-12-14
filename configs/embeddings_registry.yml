@@ -1,0 +1,106 @@
+# Master Embeddings Registry
+# Add new embeddings here (just append a new entry under `embeddings:`) so all
+# representation-quality, atlas, and Section 3.3 notebooks/scripts pick them up automatically.
+
+annotations:
+  path: data/crop16_EF_2405.csv
+  exclude_mutations:
+    - SOD1
+  exclude_e1_bad_fov: true   # excludes experiment == E1 & well == 52 & fov == 5
+
+embeddings:
+  # --- Paper Baselines ---
+  - key: handcrafted
+    display_name: Handcrafted
+    path: embeddings/handcrafted.csv
+    feature_prefix: null
+    min_variance: 0.0
+    color: "#7f7f7f"
+    role: baseline
+    enabled: true
+
+  - key: resnet18_pretrained
+    display_name: Pretrained ResNet18
+    path: embeddings/pretrained_resnet_embeddings.csv
+    feature_prefix: emb
+    min_variance: 0.0
+    color: "#4c72b0"
+    role: baseline
+    enabled: true
+
+  - key: standard_simclr
+    display_name: Standard SimCLR
+    path: embeddings/Standard_SimCLR.csv
+    feature_prefix: emb
+    min_variance: 0.0
+    color: "#8ab17d"
+    role: baseline
+    enabled: true
+
+  - key: unidino
+    display_name: uniDINO
+    path: embeddings/uniDINO.csv
+    feature_prefix: emb
+    min_variance: 1.0e-5
+    color: "#b48ead"
+    role: baseline
+    enabled: true
+
+  - key: cellpaint_ssl
+    display_name: CellPaint-SSL
+    path: embeddings/CellPaint-SSL.csv
+    feature_prefix: emb
+    min_variance: 1.0e-5
+    color: "#e9c46a"
+    role: baseline
+    enabled: true
+
+  # --- Primary Paper Model ---
+  - key: si_simclr
+    display_name: SI-SimCLR
+    path: embeddings/SI_SimCLR.csv
+    feature_prefix: emb
+    min_variance: 0.0
+    color: "#d62728"
+    role: primary
+    tau_sweep_dir: embeddings/si_simclr_temperature_sweep
+    enabled: true
+
+  # --- New Backbones / Replications ---
+  - key: convnext_pico
+    display_name: SI-SimCLR (ConvNeXt)
+    path: embeddings/SI_SimCLR_convnext_pico_scratch.csv
+    feature_prefix: emb
+    min_variance: 0.0
+    color: "#0096c7"
+    role: backbone
+    tau_sweep_glob: embeddings/SI_SimCLR_tau_sweep_convnext_pico_tau*_s42.csv
+    enabled: true
+
+  - key: vits_p8
+    display_name: SI-SimCLR (ViT-S/8)
+    path: embeddings/SI_SimCLR_vits_p8_scratch.csv
+    feature_prefix: emb
+    min_variance: 0.0
+    color: "#ff7f0e"
+    role: backbone
+    enabled: true
+
+  - key: resnet50_pretrained
+    display_name: Pretrained ResNet50
+    path: embeddings/resnet50_imagenet/latent_embeddings_train.pickle
+    feature_prefix: emb
+    min_variance: 0.0
+    color: "#8e3a80"
+    role: baseline
+    enabled: true
+
+  # --- Template: copy & uncomment to add your 2 new embeddings ---
+  # - key: my_new_model_1
+  #   display_name: My New Model 1
+  #   path: embeddings/my_new_model_1.csv
+  #   feature_prefix: emb        # set to null if numeric columns don't start with 'emb'
+  #   min_variance: 0.0          # use 1.0e-5 to drop near-constant features
+  #   color: "#2a9d8f"
+  #   role: backbone             # baseline | primary | backbone
+  #   enabled: true

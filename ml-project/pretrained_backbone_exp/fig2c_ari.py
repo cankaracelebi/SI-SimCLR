@@ -36,7 +36,15 @@ import itertools
 from sklearn.preprocessing import StandardScaler
 from joblib import Parallel, delayed
 from utils.config import load_env_paths
-from utils.utils import str2bool
+
+def str2bool(v):
+    if isinstance(v, bool):
+        return v
+    if v.lower() in ('yes', 'true', 't', 'y', '1'):
+        return True
+    if v.lower() in ('no', 'false', 'f', 'n', '0'):
+        return False
+    raise ValueError(f'Boolean value expected, got {v!r}')
 
 from argparse import ArgumentParser
 
@@ -47,6 +55,8 @@ MODELS = {'resnet50': 'Pretrained\nResNet50',
           'vits': 'Pretrained\nViT-S',
           'simclr': 'Standard\nSimCLR',
           'si_simclr': 'Augmented\nSimCLR',
+          'convnext': 'SI-SimCLR\nConvNeXt',
+          'vits_scratch': 'SI-SimCLR\nViT-S/8',
           'handcrafted': 'hand-crafted',
           'resnet18': 'Pretrained\nResNet18',
           'unidino': 'uniDINO',
@@ -110,11 +120,15 @@ embedding_data = {}
 for key, exp_code in [('resnet50', 'resnet50_imagenet'), ('vits', 'vits16_dino_imagenet')]:
     if key not in args.models:
         continue
+    emb_pickle = os.path.join(res_dir, exp_code, 'latent_embeddings_train.pickle')
+    if not os.path.exists(emb_pickle):
+        print(f"Skipping {key}: {emb_pickle} not found", flush=True)
+        continue
     # The pickle holds no image names: rows follow the Zenodo CSV it was extracted from
     zenodo_annotations = pd.read_csv(os.path.join(REPO_ROOT, 'data', 'annotations_processed_crops.csv'))
     zenodo_annotations['file_name'] = zenodo_annotations['img_code'].apply(lambda x: os.path.basename(x).split('.')[0])
 
-    with open(os.path.join(res_dir, exp_code, 'latent_embeddings_train.pickle'), 'rb') as f:
+    with open(emb_pickle, 'rb') as f:
         og_emb = pickle.load(f)
 
     assert og_emb.shape[0] == len(zenodo_annotations)
@@ -138,13 +152,24 @@ for key, exp_code in [('resnet50', 'resnet50_imagenet'), ('vits', 'vits16_dino_i
     embedding_data[MODELS[key]] = scaled_emb
 
 
-# SimCLR embeddings sent as CSV (img_code + emb columns), same preprocessing as the original SimCLR pickles
-for key, csv_name in [('simclr', 'SimCLR.csv'), ('si_simclr', 'SI_SimCLR.csv')]:
+# SimCLR & alternative SI-SimCLR backbone embeddings saved as CSV (img_code + emb columns)
+for key, csv_name in [
+    ('simclr', 'SimCLR.csv'),
+    ('si_simclr', 'SI_SimCLR.csv'),
+    ('convnext', 'SI_SimCLR_convnext_pico_scratch.csv'),
+    ('vits_scratch', 'SI_SimCLR_vits_p8_scratch.csv'),
+]:
     if key not in args.models:
         continue
+    csv_path = os.path.join(res_dir, csv_name)
+    if not os.path.exists(csv_path):
+        print(f"Skipping {key}: {csv_path} not found", flush=True)
+        continue
 
-    simclr_df = pd.read_csv(os.path.join(res_dir, csv_name))
-    simclr_df['file_name'] = simclr_df['img_code'].apply(lambda x: os.path.basename(x).split('.')[0])
+    simclr_df = pd.read_csv(csv_path)
+    if 'file_name' not in simclr_df.columns:
+        simclr_df['file_name'] = simclr_df['img_code'].apply(lambda x: os.path.basename(str(x)).split('.')[0])
+    simclr_df = simclr_df.drop_duplicates('file_name')
 
     simclr_df = pd.merge(
         global_annotations[['file_name']], # The "template" order
