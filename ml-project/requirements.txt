@@ -6,6 +6,7 @@ networkx==3.6.1
 numpy==1.26.4
 pandas==2.2.2
 pillow==13.0.0
+pynndescent==0.8.0
 POT==0.9.7.post1
 PyYAML==6.0.4
 scikit-learn==1.5.2
