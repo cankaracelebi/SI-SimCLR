@@ -45,7 +45,7 @@ pip install jupyter   # only for the notebooks
 cp configs/env_template.yml configs/env.yml   # set image_root_dir: data/processed_crops/images
 ```
 
-Use `ml-project/requirements.txt`, not `environment.yml` (the lab's original environment, which lacks timm, umap-learn and POT). A CUDA GPU is preferred for training. Training also runs on CPU with `--cpu`, but one epoch takes about 50 minutes on 6 cores. The evaluation and atlas scripts run on CPU.
+Use `ml-project/requirements.txt`, not `environment.yml` (the lab's original environment, which lacks timm, umap-learn and POT). A CUDA GPU is preferred for training. Training also runs on CPU with `--cpu --batch-size 64`. It needs about 8 GB of RAM (batch 128 needs more than 11 GB), and one epoch takes about 35 minutes on 6 cores. The evaluation and atlas scripts run on CPU.
 
 ## Data
 
@@ -108,11 +108,11 @@ python ml-project/training/train_si_simclr.py --exp-name convnext_pico_tau0p1_s4
   --gpu-cache --channels-last --compile default --amp-dtype bf16
 ```
 
-This needs more than 8 GB of GPU memory. On an 8 GB GPU, use `--batch-size 64` (about 35 s per epoch on an RTX 3060 Ti). For a quick check, add `--epochs 2 --max-steps 50`. Checkpoints go to `results/si_simclr_backbones/<exp-name>/` and embeddings to `embeddings/SI_SimCLR_<exp-name>.csv`.
+This needs more than 8 GB of GPU memory. On an 8 GB GPU, use `--batch-size 64` (about 35 s per epoch on an RTX 3060 Ti). For a quick check, add `--epochs 2 --max-steps 50` (for the NNCLR variants also `--nnclr-warmup 1`, since the NNCLR term only starts after the warm-up epochs). Checkpoints go to `results/si_simclr_backbones/<exp-name>/` and embeddings to `embeddings/SI_SimCLR_<exp-name>.csv`.
 
 Pairing variants add `--negatives same_plate`, `--nnclr cross_plate|cross_donor --nnclr-weight 0.5 --nnclr-warmup 20`, or `--pairing same_well` (all in `training/run_pairing_queue.sh`). ViT-S/8 is in `training/run_queue.sh` (the released ViT-S/8 also used `--gpu-cache --compile default --amp-dtype bf16`). The 5-seed ResNet-18 runs (from scratch vs. ImageNet initialization) were trained on EPFL's Kuma cluster.
 
-**Temperature selection (Fig. 4).** `training/run_tau_sweep.sh` and `run_convnext_tau_sweep.sh` train the sweeps. `analysis/select_tau_rankme.py` scores them with RankMe, for example with `--pattern "embeddings/SI_SimCLR_tau_sweep_convnext_pico_tau*_s42.csv"`. Only the τ = 0.1 run is released, so this step needs the sweep to be retrained. The ResNet-18 curve uses the lab's sweep (`analysis/run_repquali.py`), which is not public.
+**Temperature selection (Fig. 4).** `training/run_tau_sweep.sh` and `run_convnext_tau_sweep.sh` train the sweeps. `analysis/select_tau_rankme.py` scores them with RankMe. The release has the 13 ConvNeXt-Pico sweep embeddings (`SI_SimCLR_tau_sweep_convnext_pico_tau*_s42.csv.gz`). Unzip them into `embeddings/` with `gunzip embeddings/SI_SimCLR_tau_sweep_*.gz` and run it with `--pattern "embeddings/SI_SimCLR_tau_sweep_convnext_pico_tau*_s42.csv"`. The ResNet-18 curve uses the lab's sweep (`analysis/run_repquali.py`), which is not public.
 
 **Benchmark (Tables II and IV).** Put the release `embeddings_*.csv.gz` files in `embeddings/` (no need to unzip) and run, from the repository root:
 
