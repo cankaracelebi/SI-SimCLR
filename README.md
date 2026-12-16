@@ -126,9 +126,9 @@ OMP_NUM_THREADS=1 python ml-project/analysis/eval_pairing_variants.py --out-dir 
   "ViT-S8=embeddings_vits8_tau0p1_s42.csv.gz"
 ```
 
-The ConvNeXt and ViT rows of the tables are means of seeds 42, 43 and 44. Repeat the command with `_s43` and `_s44` and average. Seed 42 alone differs from the tables by up to 0.04. With all three seeds, our rerun from a fresh clone matched Table II within 0.006. The baseline rows use the lab's embeddings, passed as registry keys (for example `--models "DINO=dino_vits16_imagenet"`, keys in `configs/embeddings_registry.yml`). Each encoder takes 5–10 minutes on one CPU core. UMAP-based ARIs can differ by up to 0.02 on other hardware or library builds. AUCs agree within 0.01.
+The ConvNeXt and ViT rows of the tables are means of seeds 42, 43 and 44. Repeat the command with `_s43` and `_s44` and average. Seed 42 alone differs from the tables by up to 0.04. With all three seeds, our rerun from a fresh clone matched Tables II and IV within 0.01. The baseline rows use the lab's embeddings, passed as registry keys (for example `--models "DINO=dino_vits16_imagenet"`, keys in `configs/embeddings_registry.yml`). Each encoder takes 5–10 minutes on one CPU core. UMAP-based ARIs can differ by up to 0.02 on other hardware or library builds. AUCs agree within 0.01.
 
-**Patient-disjoint CV (Figs. 10 and 11).** Run `analysis/run_convnext_3_1.py` before `analysis/run_patient_disjoint_cv.py`.
+**Patient-disjoint CV (Figs. 10 and 11).** Run `analysis/run_convnext_3_1.py` before `analysis/run_patient_disjoint_cv.py`, with `OMP_NUM_THREADS=8` on a shared machine. `run_convnext_3_1.py` also needs the outputs of `analysis/run_repquali.py`, which uses the lab's embeddings. Figs. 10 and 11 use an earlier ViT-S/8 run that is not released, so the ViT-S/8 values there differ from the released seed 42 by up to 0.10.
 
 **Atlas (Tables VI and VII).** Run the steps in this order:
 
