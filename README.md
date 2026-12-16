@@ -31,7 +31,7 @@ pip install -r ml-project/requirements.txt
 cp configs/env_template.yml configs/env.yml   # set image_root_dir: data/processed_crops/images
 ```
 
-`bash download_data.sh` downloads the dataset from [Zenodo](https://doi.org/10.5281/zenodo.19553134) into `data/` (crops in `data/processed_crops/images/`, annotations in `data/annotations_processed_crops.csv`). Baseline embeddings from the lab go into `embeddings/` under the names in `configs/embeddings_registry.yml`. A CUDA GPU is needed for training.
+`bash download_data.sh` downloads the dataset from [Zenodo](https://doi.org/10.5281/zenodo.19553134) into `data/` (crops in `data/processed_crops/images/`, annotations in `data/annotations_processed_crops.csv`). Baseline embeddings from the lab go into `embeddings/` under the names in `configs/embeddings_registry.yml`. A CUDA GPU is preferred for training (it also runs on CPU, but slowly). The evaluation and atlas scripts run on CPU.
 
 **Pretrained models.** Our encoders (ResNet-18, ConvNeXt-Pico, ViT-S/8 and the four ConvNeXt-Pico pairing variants, seed 42) and their embeddings are in the [release](https://github.com/cankaracelebi/SI-SimCLR/releases/latest). The release notes show how to load them.
 
