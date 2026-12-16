@@ -43,3 +43,17 @@ compute_pretrained_resnet_emb.py
 scripts_grid/
 
 debug.ipynb
+
+# data dirs may be symlinks to another checkout
+/results
+/embeddings
+/data/processed_crops
+
+# private files
+ovtoken
+ml-project/**/astrocyte_fluo_rebuttal*.pdf
+
+# ml-project: code only (figure outputs go to results/), but keep its requirements
+ml-project/**/*.pdf
+ml-project/**/*.png
+!ml-project/requirements.txt

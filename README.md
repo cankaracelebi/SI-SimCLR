@@ -1,114 +1,80 @@
-# SI-SimCLR: A spatially informed self-supervised framework for microscopy datasets
+# Evaluating and Extending SI-SimCLR for ALS Astrocyte Microscopy
 
-This repository contains the code for our paper [Topology-aware reconstruction of cellular state landscapes from microscopy using self-supervised learning](https://doi.org/10.64898/2026.05.30.728966), available as a preprint on BioRxiv. It includes the implementation of SI-SimCLR, our custom contrastive learning approach, along with our full analysis pipeline and Docker-based training environments.
+EPFL CS-433 Machine Learning, Project 2 (ML4Science), with the Department for BioMedical Research (DBMR), University of Bern.
+Ziyad Staehelin, Can Karaçelebi, Victor Loshkarev.
 
-![image](abstract_v2.jpg)
+This is a fork of the lab's [SI-SimCLR repository](https://github.com/AI-for-RNA-Biology/SI-SimCLR) ([preprint](https://doi.org/10.64898/2026.05.30.728966)). SI-SimCLR learns embeddings of iPSC-derived astrocyte images, with spatially adjacent crops as positive pairs, and builds a morphological atlas of cell substates. Our code in `ml-project/`:
 
-The fluorescence microscopy astrocyte dataset employed to train our models is accessible on [Zenodo](10.5281/zenodo.19553134). 
+1. selects the temperature and the number of substates without labels (RankMe, graph modularity);
+2. evaluates on held-out wells, cell lines, patients and batches;
+3. tests new backbones (ConvNeXt-Pico, ViT-S/8), ImageNet initialization and plate/donor-aware pairing;
+4. rebuilds the atlas in every batch and tests whether the E1 atlas transfers.
 
-Codebase lineage: The foundational SimCLR framework in this repository is adapted from the PyTorch implementation of [SCAN: Learning to Classify Images without Labels](https://doi.org/10.1007/978-3-030-58607-2_16) (Van Gansbeke et al.). The original SCAN code was released under a [Creative Commons license](https://github.com/wvangansbeke/Unsupervised-Classification/blob/master/LICENSE).
-We repurposed their base SimCLR structure and extended the framework by introducing our **SI-SimCLR** formulation and downstream analysis.
+![pipeline](docs/pipeline.png)
 
-## SI-SimCLR Training Guide
+## Layout
 
-This document provides a clean, reproducible training workflow. To launch SI-SimCLR on a cluster, you can use [SI-SimCLR/simclr.sh](SI-SimCLR/simclr.sh).
+```
+ml-project/training/    SI-SimCLR training (backbones, pairing variants, seeds) and temperature sweeps
+ml-project/analysis/    metrics from embeddings, written to results/
+ml-project/figures/     report figures from results/
+ml-project/notebooks/   per-batch atlas replication and exploration
+SI-SimCLR/, utils/      the lab's trainer and helpers (unchanged)
+data/, embeddings/, results/   inputs and outputs (not versioned)
+```
 
-### Overview
-
-Main training components:
-1. [SI-SimCLR/simclr.py](SI-SimCLR/simclr.py): training entrypoint.
-2. [configs/env.yml](configs/env.yml): machine and output paths.
-3. [configs/debug/simclr_acs.yml](configs/debug/simclr_acs.yml): experiment hyperparameters.
-4. [utils/mypath.py](utils/mypath.py): annotation CSV mapping.
-
-### 1. Installation
-
-Local environment setup (conda):
+## Setup
 
 ```bash
-conda install mamba -n base -c conda-forge
-mamba env create -f environment.yml
-conda activate si-simclr
+conda create -n si-simclr python=3.11 && conda activate si-simclr
+pip install -r ml-project/requirements.txt
+cp configs/env_template.yml configs/env.yml   # set image_root_dir: data/processed_crops/images
 ```
-Downloading the environment should take a few minutes.
 
-### 2. Configure Paths
+Download the dataset from [Zenodo](https://doi.org/10.5281/zenodo.19553134) into `data/` (crops in `data/processed_crops/images/`, annotations in `data/annotations_processed_crops.csv`). Baseline embeddings from the lab go into `embeddings/` under the names in `configs/embeddings_registry.yml`. A CUDA GPU is needed for training.
 
-Edit [configs/env_template.yml](configs/env_template.yml):
-1. image_root_dir: microscopy image directory.
-2. embeddings_root_dir: where embeddings after training/inference are saved (or loaded for downstream analysis).
-3. results_root_dir: where model checkpoints and summary files are saved.
-4. analysis_results_root_dir: where analysis outputs are saved.
-5. temp_results_root_dir: where temporary analysis outputs are saved.
+## Reproducing the results
 
-Afterwards, set the name of the file to ```env.yml```
-
-Example:
-```
-root_dir: ../
-image_root_dir: /path/to/images
-embeddings_root_dir: embeddings
-results_root_dir: results
-analysis_results_root_dir: results/analysis
-temp_results_root_dir: results/temp
-```
-Note:
-Annotation CSV paths are handled in [utils/mypath.py](utils/mypath.py).
-To use our [astrocyte fluorescence microscopy dataset](10.5281/zenodo.19553134):
-1. upload ```annotations_processed_crops.csv``` to [data](data)
-2. add the corresponding path in [utils/mypath.py](utils/mypath.py)
-
-For testing purposes we provide [data/astro_test.csv](data/astro_test.csv), a subset of annotations accessible on Zenodo. On a NVIDIA H100 GPU (32 GB RAM), with a batch size of 64, running for a single epoch (for testing/debugging purposes) requires approximately 7 minutes.
-
-### 3. Use on Local Machine
-
-Run from repository root:
+**Training.** ConvNeXt-Pico, seeds 42–44:
 
 ```bash
-python SI-SimCLR/simclr.py \
-  --config_env configs/env.yml \
-  --config_exp configs/debug/simclr_acs.yml
+python ml-project/training/train_si_simclr.py --exp-name convnext_pico_tau0p1_s43 \
+  --backbone convnext_pico --small-stem --img-size 112 --batch-size 128 --epochs 200 \
+  --lr 1e-3 --warmup-epochs 15 --temperature 0.1 --seed 43 \
+  --gpu-cache --channels-last --compile default --amp-dtype bf16
 ```
 
-To switch experiments, change only the config_exp argument. The key `pairing_strategy` in config_exp specifies how positive pairs are defined during training:
-- `adjacent_neighbors` for SI-SimCLR
-- `augmentations` for standard SimCLR
+Pairing variants add `--negatives same_plate`, `--nnclr cross_plate|cross_donor --nnclr-weight 0.5 --nnclr-warmup 20`, or `--pairing same_well` (all in `training/run_pairing_queue.sh`); ViT-S/8 is in `training/run_queue.sh`. The 5-seed ResNet-18 runs (from scratch vs. ImageNet initialization) were trained on EPFL's Kuma cluster.
 
-### 4. Use on SLURM
-Run from ```SI-SimCLR```:
+**Temperature selection.** `training/run_tau_sweep.sh` and `run_convnext_tau_sweep.sh` train the sweeps; `analysis/select_tau_rankme.py` scores them with RankMe.
+
+**Benchmark (Tables II and IV).** All rows come from one script:
 
 ```bash
-sbatch SI-SimCLR/simclr.sh
+python ml-project/analysis/eval_pairing_variants.py --out-dir results/<dir> --models "NAME=SOURCE" ...
 ```
 
-### 5. Output Structure
+`SOURCE` is a file in `embeddings/` or a key of `configs/embeddings_registry.yml`; without `--models` it evaluates ConvNeXt-Pico, its pairing variants and ViT-S/8. Set `OMP_NUM_THREADS=1` for identical UMAP scores.
 
-For experiment debug:
-1. results/debug/pretext: model checkpoints.
-2. results/debug/losses_train.pickle: training loss history.
-3. embeddings/debug: latent embeddings.
-4. results/exp_summary.csv: global training summary table, where information about all your experiments is stored.
+**Atlas.** `analysis/run_atlas.py` (E1 clustering methods), `notebooks/replication_ot.ipynb` (per-batch atlases, OT graphs), then `analysis/analyze_3_3_ot.py`, `run_advanced_ot_3_3.py`, `test_3_3_generalization.py` and `eval_pairing_atlas.py`.
 
-### 6. Troubleshooting
+**Figures.**
 
-1. Missing images:
-Set image_root_dir correctly in [configs/env.yml](configs/env.yml).
-2. Dataset not implemented:
-Add mapping in [utils/mypath.py](utils/mypath.py).
+| Report item | Script (`ml-project/`) |
+|---|---|
+| Fig. 1 (pipeline) | `figures/plot_pipeline_main.py` |
+| RankMe, splits, well ARI vs AUC, batch transfer, clustering, atlas transfer | `figures/make_report_figures.py` |
+| Detailed pipeline | `figures/make_pipeline_figure.py` |
+| Encoder architectures | `figures/arch3d/fig_arch3d.tex` |
+| Clustering methods, UMAP scale, eigenspectra | `figures/regenerate_figures.py --only atlas` |
+| E1 atlases of the four clustering methods | `figures/plot_atlas_methods.py` |
+| Well ARI per batch, E4 plate shift, fixed vs tuned UMAP | `figures/make_case_plots.py` |
+| Patient pairs, TIC across donors | `analysis/run_patient_disjoint_cv.py` |
+| Per-batch atlases, enrichment, montage, FGW couplings | `figures/replot_3_3_tic.py` |
+| OT transition graphs | `figures/plot_wide_ot_graphs.py` |
+| Table III (atlas per batch, transfer) | `notebooks/replication_ot.ipynb`, `analysis/test_3_3_generalization.py` |
+| Table VI (atlas across pairing variants) | `analysis/eval_pairing_atlas.py` |
 
-## Downstream analysis
-Downstream analysis such as identification of phenotypic substates and atlas construction can be done in [embeddings_analysis](embeddings_analysis) using the same environment employed for training with si-simclr.
+## Credits
 
-All sequence data for this project has been deposited at [NCBI GEO database](https://www.ncbi.nlm.nih.gov/geo/) under accession number ```GSE331442```. Code for the corresponding analysis is collected at [embeddings_analysis/molecular_analysis](embeddings_analysis/molecular_analysis) and can be run using the environment specified in the yaml file [embeddings_analysis/molecular_analysis/molecular_analysis_env.yml](embeddings_analysis/molecular_analysis/molecular_analysis_env.yml)
-
-
-## Dependencies
-The code was tested on Linux (64-bit), using NVIDIA GPU.
-Core dependencies are:
-- Python 3.11
-- Deep learning: PyTorch 2.1.1, Torchvision 0.16.1, PyTorch-CUDA 11.8
-- NumPy 1.26.0, Pandas 2.2.2, Scikit-learn 1.5.2 (with Intel Extension scikit-learn-intelex), SciPy 1.13.0, Statsmodels 0.14.0
-- Computer vision and image processing: OpenCV 4.7.0, Scikit-image 0.20.0, Pillow 10.4.0
-- Data visualization: Matplotlib 3.7.3, Seaborn 0.11.0
-
-Further details are specified in [environment.yml](environment.yml)
+SI-SimCLR, its analysis code and the dataset are by the lab (Messori et al., 2026); its SimCLR base comes from SCAN (Van Gansbeke et al.). Licence: CC BY-NC 4.0 (`LICENSE`). The architecture figure uses PlotNeuralNet styles (MIT).

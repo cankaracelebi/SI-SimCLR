@@ -1,0 +1,235 @@
+% =====================================================================
+%  fig_arch3d.tex -- 3-D block diagram of the SI-SimCLR encoders
+%  (ConvNeXt-Pico, top; lab ResNet-18, bottom; inset: one ConvNeXt block)
+%
+%  Drawn with the Box / RightBandedBox / Ball pic styles of PlotNeuralNet
+%  (https://github.com/HarisIqbal88/PlotNeuralNet, MIT licence, see
+%  LICENSE-PlotNeuralNet); the three .sty files sit next to this file.
+%  Compile:  pdflatex fig_arch3d.tex   (no -shell-escape needed)
+%
+%  Drawn at print size: 1 unit = 1 cm, natural width ~7.0 in, so that
+%  \includegraphics[width=\textwidth] in IEEEtran (\textwidth = 7.0 in)
+%  keeps all text at 7-8 pt.
+%
+%  Encoding (as in PlotNeuralNet):
+%    block height = depth = spatial size S   s(S) = 0.40 + 0.28 log2(S/7) cm
+%    slab width           = channels C       w(C) = 0.12 + 0.05 log2(C/64) cm
+%    one slab per block (stem / ConvNeXt block / BasicBlock); band = norm(+act)
+%    vectors: bar height  v(D) = 0.55 + 0.25 log2(D/64) cm
+%  Numbers verified on the training code (112 px input).
+% =====================================================================
+\documentclass[border=2pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{quotes,arrows.meta}   % quotes: needed by the PlotNeuralNet styles
+% PlotNeuralNet layer styles (unmodified copies)
+\usepackage{Box}
+\usepackage{RightBandedBox}
+\usepackage{Ball}
+
+% ---- palette (matches report figures) --------------------------------
+\definecolor{cnx}{HTML}{0F4D92}      % ConvNeXt-Pico
+\definecolor{rn}{HTML}{B64342}       % ResNet-18
+\definecolor{gld}{HTML}{FFD700}      % embedding / head
+\colorlet{cnxFill}{cnx!22}   \colorlet{cnxBand}{cnx!42}  \colorlet{cnxEdge}{cnx!85!black}
+\colorlet{rnFill}{rn!22}     \colorlet{rnBand}{rn!42}    \colorlet{rnEdge}{rn!85!black}
+\colorlet{gldFill}{gld!70}   \colorlet{gldBand}{gld!80!black} \colorlet{gldEdge}{gld!45!black}
+\colorlet{inFill}{black!18}  \colorlet{inEdge}{black!55}
+\colorlet{txt}{black!85}     \colorlet{sub}{black!62}    \colorlet{arr}{black!70}
+
+\newcommand{\lw}{0.4pt}       % block edge width
+\newcommand{\op}{0.85}        % block fill opacity
+\newcommand{\tms}{\texttimes}
+\newcommand{\fs}{\fontsize{7}{8.4}\selectfont}
+\newcommand{\fst}{\fontsize{8}{9.6}\selectfont}
+
+% ---- helpers ----------------------------------------------------------
+% Pics sit in overlay scopes: their (empty) built-in caption nodes would
+% otherwise pad the bounding box; frames and labels enclose every block.
+% The depth axis is TikZ' default z = (-0.385,-0.385) cm: a block of depth s
+% reaches 0.1925 s beyond its x extent on each side.  (name-L)/(name-R) are
+% its silhouette points on the row axis, used as arrow end points.
+%
+% \Shade{name}{colour}: top-lit shading (lighter top face, darker east face in
+% the block's own hue), drawn on the corner coordinates exported by the
+% PlotNeuralNet pic (style files untouched).
+\newcommand{\Shade}[2]{%
+  \fill[white, fill opacity=0.40] (#1-nearnorthwest) -- (#1-farnorthwest)
+       -- (#1-farnortheast) -- (#1-nearnortheast) -- cycle;
+  \fill[#2, fill opacity=0.16] (#1-nearnortheast) -- (#1-farnortheast)
+       -- (#1-farsoutheast) -- (#1-nearsoutheast) -- cycle;
+}
+% \Stage{name}{x-centre}{y-axis}{slab-width list}{total width}{side}{colour prefix}
+\newcommand{\Stage}[7]{%
+  \pgfmathsetmacro{\xw}{#2-(#5)/2}%
+  \begin{scope}[overlay]
+  \pic[shift={(\xw,#3,0)}, draw=#7Edge, line width=\lw] at (0,0,0)
+    {Box={name=#1, width={#4}, height=#6, depth=#6, scale=1,
+          fill=#7Fill, opacity=\op}};
+  \Shade{#1}{#7Edge}
+  \end{scope}
+  \coordinate (#1-L) at ({\xw-0.1925*#6},#3);
+  \coordinate (#1-R) at ({\xw+#5+0.1925*#6},#3);
+}
+% \Banded{name}{x-centre}{y-axis}{width}{side}{colour prefix}
+\newcommand{\Banded}[6]{%
+  \pgfmathsetmacro{\xw}{#2-(#4)/2}%
+  \begin{scope}[overlay]
+  \pic[shift={(\xw,#3,0)}, draw=#6Edge, line width=\lw] at (0,0,0)
+    {RightBandedBox={name=#1, width=#4, height=#5, depth=#5, scale=1,
+          fill=#6Fill, bandfill=#6Band, opacity=\op, bandopacity=0.9}};
+  \Shade{#1}{#6Edge}
+  \end{scope}
+  \coordinate (#1-L) at ({\xw-0.1925*#5},#3);
+  \coordinate (#1-R) at ({\xw+#4+0.1925*#5},#3);
+}
+% \Vect{name}{x-centre}{y-axis}{bar height}  (gold 1-D vector)
+\newcommand{\Vect}[4]{%
+  \pgfmathsetmacro{\xw}{#2-0.06}%
+  \begin{scope}[overlay]
+  \pic[shift={(\xw,#3,0)}, draw=gldEdge, line width=\lw] at (0,0,0)
+    {Box={name=#1, width=0.12, height=#4, depth=0.12, scale=1,
+          fill=gldFill, opacity=0.95}};
+  \Shade{#1}{gldEdge}
+  \end{scope}
+  \coordinate (#1-L) at ({\xw-0.0231},#3);
+  \coordinate (#1-R) at ({\xw+0.12+0.0231},#3);
+}
+% \Lab{x}{y-axis}{name}{shape}: two-line label on fixed baselines below a row
+\newcommand{\Lab}[4]{%
+  \node[anchor=base, text=txt, inner sep=0pt] at (#1,#2-1.36) {\fs #3};
+  \node[anchor=base, text=sub, inner sep=0pt] at (#1,#2-1.66) {\fs #4};
+}
+
+\tikzset{
+  conn/.style={-{Stealth[length=3.4pt,width=3pt]}, line width=0.6pt, draw=arr},
+  frame/.style={rounded corners=3pt, line width=0.5pt},
+}
+
+\begin{document}
+\begin{tikzpicture}[x=1cm, y=1cm]
+
+% ---- column centres (shared by both rows) ------------------------------
+\def\cIn{0.75}  \def\cSt{2.40}  \def\cA{4.05}  \def\cB{5.70}
+\def\cC{7.55}   \def\cD{9.45}   \def\cH{11.40}
+\def\cM{13.10}  \def\cZ{14.45}  \def\cL{16.30}  % head, z, loss
+\def\yT{0}      % ConvNeXt row axis
+\def\yB{-3.55}  % ResNet row axis
+
+% =====================================================================
+%  Row 1: ConvNeXt-Pico
+% =====================================================================
+\node[anchor=base west, inner sep=0pt] at (0.05,\yT+1.30)
+  {\fst\bfseries\textcolor{cnx}{ConvNeXt-Pico}\quad\mdseries\textcolor{sub}{8.53\,M encoder params}};
+
+% training-only frame (behind the head)
+\draw[frame, densely dashed, draw=black!45] (12.15,\yT-1.80) rectangle (17.70,\yT+1.45);
+\node[anchor=north east, inner sep=0pt, text=sub] at (17.60,\yT+1.36) {\fs\itshape training only};
+
+\Stage{inT}{\cIn}{\yT}{0.035,0.035,0.035}{0.105}{1.52}{in}
+\Banded{stT}{\cSt}{\yT}{0.12}{1.24}{cnx}
+\Stage{s1T}{\cA}{\yT}{0.12,0.12}{0.24}{1.24}{cnx}
+\Stage{s2T}{\cB}{\yT}{0.17,0.17}{0.34}{0.96}{cnx}
+\Stage{s3T}{\cC}{\yT}{0.22,0.22,0.22,0.22,0.22,0.22}{1.32}{0.68}{cnx}
+\Stage{s4T}{\cD}{\yT}{0.27,0.27}{0.54}{0.40}{cnx}
+\Vect{hT}{\cH}{\yT}{1.30}
+% projection head: Linear 512 + ReLU (band), Linear 128 -> z
+\pgfmathsetmacro{\xw}{\cM-0.06}
+\begin{scope}[overlay]
+\pic[shift={(\xw,\yT,0)}, draw=gldEdge, line width=\lw] at (0,0,0)
+  {RightBandedBox={name=mlp, width=0.12, height=1.30, depth=0.12, scale=1,
+     fill=gld!35, bandfill=gldBand, opacity=0.95, bandopacity=0.9}};
+\Shade{mlp}{gldEdge}
+\end{scope}
+\coordinate (mlp-L) at ({\xw-0.0231},\yT);
+\coordinate (mlp-R) at ({\xw+0.12+0.0231},\yT);
+\Vect{zT}{\cZ}{\yT}{0.80}
+\begin{scope}[overlay]
+\pic[shift={(\cL,\yT,0)}, color=black!60] at (0,0,0)
+  {Ball={name=loss, fill=black!35, opacity=0.55, radius=0.30, scale=1,
+         logo=$\mathcal{L}$}};
+\end{scope}
+
+\draw[conn] (inT-R) -- (stT-L);
+\draw[conn] (stT-R) -- (s1T-L);
+\draw[conn] (s1T-R) -- (s2T-L);
+\draw[conn] (s2T-R) -- (s3T-L);
+\draw[conn] (s3T-R) -- (s4T-L);
+\draw[conn] (s4T-R) -- node[above=1.5pt, text=txt, inner sep=0pt]{\fs GAP + LN} (hT-L);
+\draw[conn] (hT-R) -- (mlp-L);
+\draw[conn] (mlp-R) -- (zT-L);
+\draw[conn] (zT-R) -- (loss-west);
+
+\Lab{\cIn}{\yT}{Input}{3\tms112\tms112}
+\Lab{\cSt}{\yT}{Stem 2\tms2/2}{64\tms56\tms56}
+\Lab{\cA}{\yT}{Stage 1 (\tms2)}{64\tms56\tms56}
+\Lab{\cB}{\yT}{Stage 2 (\tms2)}{128\tms28\tms28}
+\Lab{\cC}{\yT}{Stage 3 (\tms6)}{256\tms14\tms14}
+\Lab{\cD}{\yT}{Stage 4 (\tms2)}{512\tms7\tms7}
+\Lab{\cH}{\yT}{\itshape h}{512}
+\Lab{\cM}{\yT}{Proj.\ head}{512\textendash512\textendash128}
+\Lab{\cZ}{\yT}{\itshape z}{128}
+\Lab{\cL}{\yT}{NT-Xent}{$\tau$\,=\,0.1}
+
+% =====================================================================
+%  Row 2: ResNet-18 (lab, CIFAR-style stem)
+% =====================================================================
+\node[anchor=base west, inner sep=0pt] at (0.05,\yB+1.30)
+  {\fst\bfseries\textcolor{rn}{ResNet-18 (lab)}\quad\mdseries\textcolor{sub}{11.17\,M encoder params}};
+
+\Stage{inB}{\cIn}{\yB}{0.035,0.035,0.035}{0.105}{1.52}{in}
+\Banded{stB}{\cSt}{\yB}{0.12}{1.52}{rn}
+\Stage{s1B}{\cA}{\yB}{0.12,0.12}{0.24}{1.52}{rn}
+\Stage{s2B}{\cB}{\yB}{0.17,0.17}{0.34}{1.24}{rn}
+\Stage{s3B}{\cC}{\yB}{0.22,0.22}{0.44}{0.96}{rn}
+\Stage{s4B}{\cD}{\yB}{0.27,0.27}{0.54}{0.68}{rn}
+\Vect{hB}{\cH}{\yB}{1.30}
+
+\draw[conn] (inB-R) -- (stB-L);
+\draw[conn] (stB-R) -- (s1B-L);
+\draw[conn] (s1B-R) -- (s2B-L);
+\draw[conn] (s2B-R) -- (s3B-L);
+\draw[conn] (s3B-R) -- (s4B-L);
+\draw[conn] (s4B-R) -- node[above=1.5pt, text=txt, inner sep=0pt]{\fs GAP} (hB-L);
+
+\Lab{\cIn}{\yB}{Input}{3\tms112\tms112}
+\Lab{\cSt}{\yB}{Stem 3\tms3/1}{64\tms112\tms112}
+\Lab{\cA}{\yB}{Stage 1 (\tms2)}{64\tms112\tms112}
+\Lab{\cB}{\yB}{Stage 2 (\tms2)}{128\tms56\tms56}
+\Lab{\cC}{\yB}{Stage 3 (\tms2)}{256\tms28\tms28}
+\Lab{\cD}{\yB}{Stage 4 (\tms2)}{512\tms14\tms14}
+\Lab{\cH}{\yB}{\itshape h}{512}
+
+% =====================================================================
+%  Inset: one ConvNeXt block (generic C x H x W)
+% =====================================================================
+\def\yI{\yB-0.12}
+\draw[frame, draw=cnx!60, fill=cnx!4] (12.15,\yB-1.80) rectangle (17.70,\yB+1.45);
+\node[anchor=base west, inner sep=0pt] at (12.30,\yB+1.12)
+  {\fst\bfseries\textcolor{cnx}{ConvNeXt block}};
+
+\Banded{b1}{13.35}{\yI}{0.14}{0.80}{cnx}
+\Banded{b2}{14.75}{\yI}{0.36}{0.80}{cnx}
+\Stage{b3}{16.05}{\yI}{0.14}{0.14}{0.80}{cnx}
+\begin{scope}[overlay]
+\pic[shift={(16.95,\yI,0)}, color=black!75] at (0,0,0)
+  {Ball={name=add, fill=white, opacity=0.6, radius=0.17, scale=1, logo={\bfseries+}}};
+\end{scope}
+
+\draw[conn] (12.30,\yI) -- (b1-L);
+\draw[conn] (b1-R) -- (b2-L);
+\draw[conn] (b2-R) -- (b3-L);
+\draw[conn] (b3-R) -- (add-west);
+\draw[conn] (add-east) -- (17.55,\yI);
+% residual connection
+\draw[conn, rounded corners=3pt] (12.55,\yI) -- (12.55,\yI+0.78) -- (16.95,\yI+0.78) -- (add-north);
+
+\Lab{13.35}{\yB}{7\tms7 dw, C}{+ LN}
+\Lab{14.75}{\yB}{1\tms1, 4C}{+ GELU}
+\Lab{16.05}{\yB}{1\tms1, C}{}
+
+\end{tikzpicture}
+\end{document}

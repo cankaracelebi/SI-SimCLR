@@ -1,0 +1,20 @@
+# Versions from the si-simclr conda env (Python 3.11). Only packages imported by ml-project scripts.
+# torch / torchvision were the CUDA 12.1 builds: pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
+joblib==1.6.0
+matplotlib==3.9.2
+networkx==3.6.1
+numpy==1.26.4
+pandas==2.2.2
+pillow==13.0.0
+POT==0.9.7.post1
+PyYAML==6.0.4
+scikit-learn==1.5.2
+scipy==1.13.0
+seaborn==0.13.2
+timm==1.0.31
+torch==2.5.1
+torchvision==0.20.1
+tqdm==4.70.1
+umap-learn==0.5.7
+# not in the si-simclr env; needed only by training/extract_resnet50.py (via utils/utils.py), version from environment.yml
+easydict==1.9
