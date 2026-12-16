@@ -388,7 +388,7 @@ def main():
     l1_summaries = []
     l1_geno_frames = []
     for m_name, p_dict in [
-        ("Euclidean Partial-OT (Paper)", P_euc),
+        ("Euclidean Partial-OT (lab)", P_euc),
         ("Cosine Entropic Partial-OT", P_cos_ent),
         ("Cosine Unbalanced Sinkhorn", P_cos_unb),
     ]:
@@ -477,8 +477,8 @@ def main():
 
     # FIGURE A: within-batch OT method comparison
     fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.1))
-    m_order = ["Euclidean Partial-OT (Paper)", "Cosine Entropic Partial-OT", "Cosine Unbalanced Sinkhorn"]
-    m_short = ["Euclidean\nPartial-OT\n(Paper)", "Cosine\nEntropic\nPartial-OT", "Cosine\nUnbalanced\nSinkhorn"]
+    m_order = ["Euclidean Partial-OT (lab)", "Cosine Entropic Partial-OT", "Cosine Unbalanced Sinkhorn"]
+    m_short = ["Euclidean\nPartial-OT\n(lab)", "Cosine\nEntropic\nPartial-OT", "Cosine\nUnbalanced\nSinkhorn"]
     cols_m = ["#5e81ac", "#0096c7", "#2a9d8f"]
 
     x = np.arange(len(BATCH_ORDER))

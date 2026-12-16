@@ -95,6 +95,15 @@ embeddings:
     role: baseline
     enabled: true
 
+  - key: dino_vits16_imagenet
+    display_name: DINO ViT-S/16
+    path: embeddings/vits16_dino_imagenet/latent_embeddings_train.pickle
+    feature_prefix: emb
+    min_variance: 0.0
+    color: "#4c9a8b"
+    role: baseline
+    enabled: false       # evaluated only via eval_pairing_variants --models
+
   # --- Template: copy & uncomment to add your 2 new embeddings ---
   # - key: my_new_model_1
   #   display_name: My New Model 1

@@ -185,7 +185,9 @@ def make_fig_batch_transfer():
             "Pretrained ResNet50", "SI SimCLR"]
     als = pd.DataFrame({"mean": [S.loc[SAME_NAME[k], "lobo_als_mlp_mean"] for k in keys],
                         "std": [S.loc[SAME_NAME[k], "lobo_als_mlp_sd"] for k in keys]}, index=keys)
-    pv = pd.read_csv(REPO / "results/pairing_variants/pairing_variants_summary.csv").set_index("method")
+    pv = pd.read_csv(REPO / "results/pairing_variants/seeds_mean.csv").set_index("method")
+    vit = pd.read_csv(REPO / "results/pairing_variants/seeds_vit/pairing_variants_summary.csv")
+    pv.loc["SI-SimCLR (ViT-S/8)"] = vit.mean(numeric_only=True)
 
     # Baselines + paper R18 (label offsets; batch ARI values are replaced below)
     baselines = [
@@ -195,7 +197,7 @@ def make_fig_batch_transfer():
         ("Standard SimCLR", "Std SimCLR", 0.120, "#a3be8c", (6, -19), "left"),
         ("Pretrained ResNet18", "IN1K R18", 0.145, "#5e81ac", (7, -6), "left"),
         ("Pretrained ResNet50", "IN1K R50", 0.164, "#8e3a80", (8, 12), "left"),
-        ("SI SimCLR", "SI R18", 0.379, "#d62728", (5, -14), "left"),
+        ("SI SimCLR", "SI R18", 0.379, "#d62728", (-8, -14), "right"),
     ]
     # same protocol for every row: fixed UMAP k=15 batch ARI (batch_ari_fixed_umap.py)
     fixed = pd.read_csv(REPO / "results/representation_quality/batch_ari_fixed_k15.csv").set_index("model")["mean"]
@@ -203,14 +205,14 @@ def make_fig_batch_transfer():
                "Standard SimCLR": "standard_simclr", "Pretrained ResNet18": "resnet18_pretrained",
                "Pretrained ResNet50": "resnet50_pretrained", "SI SimCLR": "si_simclr"}
     baselines = [(k, lbl, float(fixed[reg_key[k]]), col, off, ha) for k, lbl, _, col, off, ha in baselines]
-    # Single-run consistent ConvNeXt + 4 pairing variants + ViT-S/8 (fixed UMAP k=15 Batch ARI)
+    # ConvNeXt, its 4 pairing variants and ViT-S/8: means of 3 training seeds (fixed UMAP k=15 Batch ARI)
     new_models = [
         ("CNx Adjacent (baseline)", "CNx Base", "#0ea5e9", "o", (0, 20), "center"),
         ("CNx + same-plate neg.", "+same-plate", "#0f766e", "D", (0, 19), "center"),
         ("CNx + cross-plate NNCLR", "+x-plate", "#6366f1", "s", (-10, -14), "right"),
         ("CNx + cross-donor NNCLR", "+x-donor", "#8b5cf6", "^", (8, 5), "left"),
         ("CNx + same-well pos.", "+same-well", "#be185d", "v", (-8, 13), "right"),
-        ("SI-SimCLR (ViT-S/8)", "ViT-S/8", "#ff7f0e", "o", (-8, -12), "right"),
+        ("SI-SimCLR (ViT-S/8)", "ViT-S/8", "#ff7f0e", "o", (9, -13), "left"),
     ]
 
     fig, ax = plt.subplots(figsize=(3.55, 2.02))
